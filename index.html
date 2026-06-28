@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>비밀 주소</title>
+<style>
+  :root {
+    --bg: #fafafa;
+    --fg: #1a1a1a;
+    --muted: #6b6b6b;
+    --border: #e0e0e0;
+    --hover: #f0f0f0;
+    --card: #fff;
+    --danger: #d32f2f;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, "Pretendard", "Noto Sans KR", sans-serif;
+    background: var(--bg);
+    color: var(--fg);
+    line-height: 1.6;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+  }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    width: 100%;
+    max-width: 440px;
+    padding: 40px 36px;
+  }
+  .eyebrow {
+    font-size: 12px;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 8px;
+  }
+  h1 {
+    font-size: 24px;
+    font-weight: 700;
+    letter-spacing: -0.5px;
+    margin-bottom: 28px;
+  }
+  label {
+    display: block;
+    font-size: 13px;
+    font-weight: 600;
+    margin-bottom: 6px;
+    margin-top: 18px;
+  }
+  label:first-of-type { margin-top: 0; }
+  .hint {
+    font-size: 12px;
+    color: var(--muted);
+    margin-top: 4px;
+  }
+  input {
+    width: 100%;
+    padding: 12px 14px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    font-size: 15px;
+    font-family: inherit;
+    background: var(--card);
+  }
+  input:focus { outline: none; border-color: var(--fg); }
+  button {
+    width: 100%;
+    padding: 14px;
+    background: var(--fg);
+    color: white;
+    border: none;
+    border-radius: 10px;
+    font-size: 15px;
+    font-weight: 600;
+    cursor: pointer;
+    font-family: inherit;
+    margin-top: 24px;
+  }
+  button:hover { opacity: 0.85; }
+  button.ghost {
+    background: var(--card);
+    color: var(--fg);
+    border: 1px solid var(--border);
+    margin-top: 10px;
+  }
+  button.ghost:hover { background: var(--hover); opacity: 1; }
+  .result {
+    margin-top: 20px;
+    padding: 14px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    word-break: break-all;
+    font-size: 13px;
+    font-family: ui-monospace, monospace;
+    color: var(--fg);
+  }
+  .error {
+    color: var(--danger);
+    font-size: 13px;
+    margin-top: 12px;
+    min-height: 18px;
+  }
+  .divider {
+    height: 1px;
+    background: var(--border);
+    margin: 0;
+  }
+  .gate-target {
+    font-size: 13px;
+    color: var(--muted);
+    margin-top: 12px;
+    word-break: break-all;
+  }
+  .hidden { display: none; }
+  .center { text-align: center; }
+  .big-emoji { font-size: 40px; margin-bottom: 12px; }
+  .countdown { font-size: 13px; color: var(--muted); margin-top: 16px; }
+</style>
+</head>
+<body>
+
+<!-- ===== 모드 1: 생성기 (기본 페이지) ===== -->
+<div class="card" id="create-view">
+  <div class="eyebrow">Secret Link</div>
+  <h1>비밀 주소 만들기</h1>
+
+  <label for="target">이동할 주소</label>
+  <input type="url" id="target" placeholder="https://example.com" autocomplete="off">
+  <div class="hint">비번을 맞춰야 이 주소로 이동해요.</div>
+
+  <label for="pw">비밀번호</label>
+  <input type="text" id="pw" placeholder="비밀번호" autocomplete="off">
+
+  <button id="make-btn">링크 만들기</button>
+
+  <div class="error" id="create-error"></div>
+
+  <div class="result hidden" id="result-box">
+    <div id="result-link"></div>
+    <button class="ghost" id="copy-btn" style="margin-top:12px">링크 복사</button>
+  </div>
+</div>
+
+<!-- ===== 모드 2: 게이트 (?d=... 있을 때) ===== -->
+<div class="card hidden" id="gate-view">
+  <div class="center">
+    <div class="big-emoji">🔒</div>
+    <h1 style="margin-bottom:8px">비밀번호 입력</h1>
+    <div class="hint" style="margin-bottom:20px">맞으면 목적지로 이동해요.</div>
+  </div>
+  <input type="password" id="gate-pw" placeholder="비밀번호" autocomplete="off">
+  <button id="gate-btn">이동하기</button>
+  <div class="error" id="gate-error"></div>
+</div>
+
+<!-- ===== 모드 3: 이동 중 ===== -->
+<div class="card hidden center" id="go-view">
+  <div class="big-emoji">✓</div>
+  <h1 style="margin-bottom:8px">확인됐어요</h1>
+  <div class="gate-target" id="go-target"></div>
+  <div class="countdown">잠시 후 이동합니다… <span id="go-link"></span></div>
+</div>
+
+<script>
+// ============================================================
+// 인코딩/디코딩: {url, pw}를 base64로 링크에 담음
+// (가벼운 난독화 수준. F12로 보면 풀 수 있는 정도 — 커뮤니티/개인용)
+// ============================================================
+function encodePayload(obj) {
+  const json = JSON.stringify(obj);
+  // UTF-8 안전한 base64
+  return btoa(unescape(encodeURIComponent(json)))
+    .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function decodePayload(str) {
+  try {
+    let s = str.replace(/-/g, '+').replace(/_/g, '/');
+    while (s.length % 4) s += '=';
+    const json = decodeURIComponent(escape(atob(s)));
+    return JSON.parse(json);
+  } catch (e) {
+    return null;
+  }
+}
+
+function normalizeUrl(url) {
+  url = url.trim();
+  if (!url) return '';
+  if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
+  return url;
+}
+
+// ============================================================
+// 페이지 진입: ?d= 파라미터가 있으면 게이트, 없으면 생성기
+// ============================================================
+const params = new URLSearchParams(window.location.search);
+const data = params.get('d');
+
+const createView = document.getElementById('create-view');
+const gateView = document.getElementById('gate-view');
+const goView = document.getElementById('go-view');
+
+if (data) {
+  // ---------- 게이트 모드 ----------
+  const payload = decodePayload(data);
+  createView.classList.add('hidden');
+
+  if (!payload || !payload.u) {
+    gateView.classList.remove('hidden');
+    document.getElementById('gate-error').textContent = '잘못된 링크예요.';
+    document.getElementById('gate-pw').disabled = true;
+    document.getElementById('gate-btn').disabled = true;
+  } else {
+    // 이 링크를 전에 맞춘 적 있으면 바로 이동
+    const memKey = 'secretlink_ok_' + data.slice(0, 32);
+    if (localStorage.getItem(memKey) === '1') {
+      redirect(payload.u);
+    } else {
+      gateView.classList.remove('hidden');
+      const gatePw = document.getElementById('gate-pw');
+      const gateBtn = document.getElementById('gate-btn');
+      const gateError = document.getElementById('gate-error');
+
+      function tryGate() {
+        if (gatePw.value === payload.p) {
+          localStorage.setItem(memKey, '1');  // 기억
+          redirect(payload.u);
+        } else {
+          gateError.textContent = '비밀번호가 틀렸어요.';
+          gatePw.value = '';
+          gatePw.focus();
+        }
+      }
+      gateBtn.addEventListener('click', tryGate);
+      gatePw.addEventListener('keydown', e => { if (e.key === 'Enter') tryGate(); });
+      gatePw.focus();
+    }
+  }
+} else {
+  // ---------- 생성기 모드 ----------
+  createView.classList.remove('hidden');
+
+  const targetInput = document.getElementById('target');
+  const pwInput = document.getElementById('pw');
+  const makeBtn = document.getElementById('make-btn');
+  const createError = document.getElementById('create-error');
+  const resultBox = document.getElementById('result-box');
+  const resultLink = document.getElementById('result-link');
+  const copyBtn = document.getElementById('copy-btn');
+
+  makeBtn.addEventListener('click', () => {
+    createError.textContent = '';
+    const url = normalizeUrl(targetInput.value);
+    const pw = pwInput.value;
+
+    if (!url) { createError.textContent = '이동할 주소를 입력해 주세요.'; return; }
+    if (!pw) { createError.textContent = '비밀번호를 입력해 주세요.'; return; }
+
+    const encoded = encodePayload({ u: url, p: pw });
+    const base = window.location.origin + window.location.pathname;
+    const link = base + '?d=' + encoded;
+
+    resultLink.textContent = link;
+    resultBox.classList.remove('hidden');
+  });
+
+  copyBtn.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(resultLink.textContent);
+      copyBtn.textContent = '복사됨 ✓';
+      setTimeout(() => { copyBtn.textContent = '링크 복사'; }, 1500);
+    } catch (e) {
+      copyBtn.textContent = '복사 실패';
+    }
+  });
+
+  // 엔터로도 생성
+  pwInput.addEventListener('keydown', e => { if (e.key === 'Enter') makeBtn.click(); });
+}
+
+function redirect(url) {
+  gateView.classList.add('hidden');
+  goView.classList.remove('hidden');
+  document.getElementById('go-target').textContent = url;
+  const a = document.createElement('a');
+  a.href = url; a.textContent = '바로 가기'; a.style.color = 'var(--fg)';
+  document.getElementById('go-link').appendChild(a);
+  setTimeout(() => { window.location.href = url; }, 800);
+}
+</script>
+</body>
+</html>
